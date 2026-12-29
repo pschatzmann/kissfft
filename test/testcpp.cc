@@ -7,6 +7,7 @@
  */
 #include "kissfft.hh"
 #include <iostream>
+#include <cmath>
 #include <cstdlib>
 #include <typeinfo>
 
@@ -24,6 +25,11 @@ using namespace std;
 template <class T>
 void dotest(int nfft)
 {
+    if (nfft <= 0) {
+        cerr << "invalid nfft:" << nfft << endl;
+        return;
+    }
+
     typedef kissfft<T> FFT;
     typedef std::complex<T> cpx_type;
 
@@ -41,9 +47,14 @@ void dotest(int nfft)
 
     long double totalpower=0;
     long double difpower=0;
+
+    // Create long double constant for pi because M_PIl is not defined by
+    // all toolchains.
+    const long double pi = std::acos(static_cast<long double>(-1));
+
     for (int k0=0;k0<nfft;++k0) {
         complex<long double> acc = 0;
-        long double phinc = 2*k0* M_PIl / nfft;
+        long double phinc = 2*k0* pi / nfft;
         for (int k1=0;k1<nfft;++k1) {
             complex<long double> x(inbuf[k1].real(),inbuf[k1].imag()); 
             acc += x * exp( complex<long double>(0,-k1*phinc) );
@@ -53,7 +64,8 @@ void dotest(int nfft)
         complex<long double> dif = acc - x;
         difpower += norm(dif);
     }
-    cout << " RMSE:" << sqrt(difpower/totalpower) << "\t";
+    const long double denom = (totalpower > 0) ? totalpower : 1e-30L;
+    cout << " RMSE:" << sqrt(difpower/denom) << "\t";
 
     double t0 = curtime();
     int nits=20e6/nfft;

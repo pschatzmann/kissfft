@@ -13,17 +13,20 @@
 struct kiss_fftndr_state
 {
     int dimReal;
-    int dimOther;
+    size_t dimOther;
     kiss_fftr_cfg cfg_r;
     kiss_fftnd_cfg cfg_nd;
     void * tmpbuf;
 };
 
-static int prod(const int *dims, int ndims)
+static size_t prod(const int *dims, int ndims)
 {
-    int x=1;
-    while (ndims--) 
+    size_t x=1;
+    while (ndims--) {
+        if (*dims > 0 && x > (size_t)-1 / (size_t)*dims)
+            return (size_t)-1; /* overflow: saturate so the size check below fails */
         x *= *dims++;
+    }
     return x;
 }
 
@@ -34,20 +37,30 @@ kiss_fftndr_cfg kiss_fftndr_alloc(const int *dims,int ndims,int inverse_fft,void
     kiss_fftndr_cfg st = NULL;
     size_t nr=0 , nd=0,ntmp=0;
     int dimReal = dims[ndims-1];
-    int dimOther = prod(dims,ndims-1);
+    size_t dimOther = prod(dims,ndims-1);
     size_t memneeded;
     char * ptr = NULL;
 
     (void)kiss_fftr_alloc(dimReal,inverse_fft,NULL,&nr);
+    if (nr == 0)
+        return NULL; /* dimReal not supported by kiss_fftr (e.g. odd) */
+
+    /* check for overflow: the buffers below need about 2*dimOther*(dimReal+2) scalars; keep a 2x margin */
+    /* kiss_fftnd counts the other dimensions in an int */
+    if (dimOther > INT_MAX || dimOther > (size_t)-1 / 4 / sizeof(kiss_fft_scalar) / ((size_t)dimReal + 2)) {
+        if (lenmem!=NULL)
+            *lenmem = (size_t)(-1);
+        return NULL;
+    }
     (void)kiss_fftnd_alloc(dims,ndims-1,inverse_fft,NULL,&nd);
     ntmp =
         MAX( 2*dimOther , dimReal+2) * sizeof(kiss_fft_scalar)  // freq buffer for one pass
-        + dimOther*(dimReal+2) * sizeof(kiss_fft_scalar);  // large enough to hold entire input in case of in-place
+        + dimOther*(size_t)(dimReal+2) * sizeof(kiss_fft_scalar);  // large enough to hold entire input in case of in-place
 
-    memneeded = KISS_FFT_ALIGN_SIZE_UP(sizeof( struct kiss_fftndr_state )) + KISS_FFT_ALIGN_SIZE_UP(nr) + KISS_FFT_ALIGN_SIZE_UP(nd) + KISS_FFT_ALIGN_SIZE_UP(ntmp);
+    memneeded = KISS_FFT_PACK_SIZE_UP(sizeof( struct kiss_fftndr_state )) + KISS_FFT_PACK_SIZE_UP(nr) + KISS_FFT_PACK_SIZE_UP(nd) + KISS_FFT_PACK_SIZE_UP(ntmp);
 
     if (lenmem==NULL) {
-        ptr = (char*) malloc(memneeded);
+        ptr = (char*) KISS_FFT_MALLOC(memneeded);
     }else{
         if (*lenmem >= memneeded)
             ptr = (char *)mem;
@@ -58,14 +71,14 @@ kiss_fftndr_cfg kiss_fftndr_alloc(const int *dims,int ndims,int inverse_fft,void
     
     st = (kiss_fftndr_cfg) ptr;
     memset( st , 0 , memneeded);
-    ptr += KISS_FFT_ALIGN_SIZE_UP(sizeof(struct kiss_fftndr_state));
+    ptr += KISS_FFT_PACK_SIZE_UP(sizeof(struct kiss_fftndr_state));
     
     st->dimReal = dimReal;
     st->dimOther = dimOther;
     st->cfg_r = kiss_fftr_alloc( dimReal,inverse_fft,ptr,&nr);
-    ptr += KISS_FFT_ALIGN_SIZE_UP(nr);
+    ptr += KISS_FFT_PACK_SIZE_UP(nr);
     st->cfg_nd = kiss_fftnd_alloc(dims,ndims-1,inverse_fft, ptr,&nd);
-    ptr += KISS_FFT_ALIGN_SIZE_UP(nd);
+    ptr += KISS_FFT_PACK_SIZE_UP(nd);
     st->tmpbuf = ptr;
 
     return st;
@@ -73,9 +86,9 @@ kiss_fftndr_cfg kiss_fftndr_alloc(const int *dims,int ndims,int inverse_fft,void
 
 void kiss_fftndr(kiss_fftndr_cfg st,const kiss_fft_scalar *timedata,kiss_fft_cpx *freqdata)
 {
-    int k1,k2;
-    int dimReal = st->dimReal;
-    int dimOther = st->dimOther;
+    size_t k1,k2;
+    size_t dimReal = (size_t)st->dimReal;
+    size_t dimOther = st->dimOther;
     int nrbins = dimReal/2+1;
 
     kiss_fft_cpx * tmp1 = (kiss_fft_cpx*)st->tmpbuf; 

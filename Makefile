@@ -72,6 +72,9 @@ ifneq ($(MAKECMDGOALS),clean)
     ifeq ($(_UNAME_ARCH),x86_64)
 	CANDIDATE_LIBDIR_NAME = lib64
     endif
+    ifeq ($(_UNAME_ARCH),loongarch64)
+        CANDIDATE_LIBDIR_NAME = lib64
+    endif
   endif
 endif
 
@@ -113,6 +116,8 @@ else
 endif
 
 export KISSFFTLIB_SHORTNAME
+export HAVE_LSX
+export HAVE_LASX
 
 #
 # Compile-time definitions by datatype
@@ -127,7 +132,13 @@ ifeq "$(KISSFFT_DATATYPE)" "int32_t"
 else ifeq "$(KISSFFT_DATATYPE)" "int16_t"
 	TYPEFLAGS += -DFIXED_POINT=16
 else ifeq "$(KISSFFT_DATATYPE)" "simd"
+  ifeq "$(HAVE_LASX)" "lasx"
+	TYPEFLAGS += -DUSE_SIMD=1 -DHAVE_LASX=1 -mlasx
+  else ifeq "$(HAVE_LSX)" "lsx"
+	TYPEFLAGS += -DUSE_SIMD=1 -DHAVE_LSX=1 -mlsx
+  else
 	TYPEFLAGS += -DUSE_SIMD=1 -msse
+  endif
 else ifeq "$(KISSFFT_DATATYPE)" "float"
 	TYPEFLAGS += -Dkiss_fft_scalar=$(KISSFFT_DATATYPE)
 else ifeq "$(KISSFFT_DATATYPE)" "double"
@@ -204,7 +215,7 @@ else
 	$(AR) crus $(KISSFFTLIB_NAME) $^
 endif
 ifneq ($(KISSFFT_TOOLS), 0)
-	make -C tools CFLAGADD="$(CFLAGADD)" all
+	$(MAKE) -C tools CFLAGADD="$(CFLAGADD)" all
 endif
 
 #
@@ -227,7 +238,7 @@ ifneq ($(KISSFFT_STATIC), 1)
   endif
 endif
 ifneq ($(shell uname -s),Darwin)
-	mkdir "$(ABS_LIBDIR)/pkgconfig"
+	mkdir -p "$(ABS_LIBDIR)/pkgconfig"
 	sed \
 		-e 's+@PKGCONFIG_KISSFFT_VERSION@+$(PKGCONFIG_KISSFFT_VERSION)+' \
 		-e 's+@KISSFFT_OUTPUT_NAME@+$(PKGCONFIG_KISSFFT_OUTPUT_NAME)+' \
@@ -240,7 +251,7 @@ ifneq ($(shell uname -s),Darwin)
 		kissfft.pc.in 1>"$(ABS_LIBDIR)/pkgconfig/$(KISSFFT_PKGCONFIG)"
 endif
 ifneq ($(KISSFFT_TOOLS), 0)
-	make -C tools install
+	$(MAKE) -C tools install
 endif
 
 #
@@ -258,9 +269,9 @@ doc:
 #
 
 testsingle:
-	make clean
-	make all
-	make -C test CFLAGADD="$(CFLAGADD)" test testcpp
+	$(MAKE) clean
+	$(MAKE) all
+	$(MAKE) -C test CFLAGADD="$(CFLAGADD)" test testcpp
 
 #
 # Target: "make testall"
@@ -268,26 +279,44 @@ testsingle:
 
 testall:
 	# Shared libraries
-	make KISSFFT_DATATYPE=double testsingle
-	make KISSFFT_DATATYPE=float testsingle
-	make KISSFFT_DATATYPE=int16_t testsingle
+	$(MAKE) KISSFFT_DATATYPE=double testsingle
+	$(MAKE) KISSFFT_DATATYPE=float testsingle
+	$(MAKE) KISSFFT_DATATYPE=int16_t testsingle
 	# The simd and int32_t types may or may not work on your machine
-	make KISSFFT_DATATYPE=int32_t testsingle
-	make KISSFFT_DATATYPE=simd testsingle
+	$(MAKE) KISSFFT_DATATYPE=int32_t testsingle
+	@if [ "$(HAVE_LASX)" = "lasx" ]; then \
+		$(MAKE) KISSFFT_DATATYPE=simd HAVE_LASX=lasx testsingle; \
+	elif [ "$(HAVE_LSX)" = "lsx" ]; then \
+		$(MAKE) KISSFFT_DATATYPE=simd HAVE_LSX=lsx testsingle; \
+	else \
+		$(MAKE) KISSFFT_DATATYPE=simd testsingle; \
+	fi
 	# Static libraries
-	make KISSFFT_DATATYPE=double KISSFFT_STATIC=1 testsingle
-	make KISSFFT_DATATYPE=float KISSFFT_STATIC=1 testsingle
-	make KISSFFT_DATATYPE=int16_t KISSFFT_STATIC=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=double KISSFFT_STATIC=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=float KISSFFT_STATIC=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=int16_t KISSFFT_STATIC=1 testsingle
 	# The simd and int32_t types may or may not work on your machine
-	make KISSFFT_DATATYPE=int32_t KISSFFT_STATIC=1 testsingle
-	make KISSFFT_DATATYPE=simd KISSFFT_STATIC=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=int32_t KISSFFT_STATIC=1 testsingle
+	@if [ "$(HAVE_LASX)" = "lasx" ]; then \
+		$(MAKE) KISSFFT_DATATYPE=simd HAVE_LASX=lasx testsingle; \
+	elif [ "$(HAVE_LSX)" = "lsx" ]; then \
+		$(MAKE) KISSFFT_DATATYPE=simd HAVE_LSX=lsx KISSFFT_STATIC=1 testsingle; \
+	else \
+		$(MAKE) KISSFFT_DATATYPE=simd KISSFFT_STATIC=1 testsingle; \
+	fi
 	# OpenMP libraries
-	make KISSFFT_DATATYPE=double KISSFFT_OPENMP=1 testsingle
-	make KISSFFT_DATATYPE=float KISSFFT_OPENMP=1 testsingle
-	make KISSFFT_DATATYPE=int16_t KISSFFT_OPENMP=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=double KISSFFT_OPENMP=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=float KISSFFT_OPENMP=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=int16_t KISSFFT_OPENMP=1 testsingle
 	# The simd and int32_t types may or may not work on your machine
-	make KISSFFT_DATATYPE=int32_t KISSFFT_OPENMP=1 testsingle
-	make KISSFFT_DATATYPE=simd KISSFFT_OPENMP=1 testsingle
+	$(MAKE) KISSFFT_DATATYPE=int32_t KISSFFT_OPENMP=1 testsingle
+	@if [ "$(HAVE_LASX)" = "lasx" ]; then \
+		$(MAKE) KISSFFT_DATATYPE=simd HAVE_LASX=lasx testsingle; \
+	elif [ "$(HAVE_LSX)" = "lsx" ]; then \
+		$(MAKE) KISSFFT_DATATYPE=simd HAVE_LSX=lsx KISSFFT_OPENMP=1 testsingle; \
+	else \
+		$(MAKE) KISSFFT_DATATYPE=simd KISSFFT_OPENMP=1 testsingle; \
+	fi
 	$(warning All tests passed!)
 
 #
@@ -304,8 +333,8 @@ tarball: clean
 
 clean:
 	rm -f *.o *.a *.so *.so.*
-	cd test && make clean
-	cd tools && make clean
+	cd test && $(MAKE) clean
+	cd tools && $(MAKE) clean
 	rm -f kiss_fft*.tar.gz *~ *.pyc kiss_fft*.zip
 
 #

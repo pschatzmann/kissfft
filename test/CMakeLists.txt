@@ -2,6 +2,14 @@ function(add_kissfft_test_executable NAME)
     add_kissfft_executable(${NAME} ${ARGN})
     target_include_directories(${NAME} PRIVATE ..)
 
+    if(HAVE_LASX)
+        target_compile_options(${NAME} PRIVATE -mlasx)
+    endif()
+
+    if(HAVE_LSX)
+        target_compile_options(${NAME} PRIVATE -mlsx)
+    endif()
+
     add_test(NAME ${NAME} COMMAND ${NAME})
     set_tests_properties(${NAME} PROPERTIES TIMEOUT 3600)
 endfunction()
@@ -40,21 +48,33 @@ target_compile_definitions(tkfc PRIVATE KFC_TEST)
 
 add_kissfft_test_executable(ffr twotonetest.c)
 add_kissfft_test_executable(tr test_real.c)
+add_kissfft_test_executable(tsizeval test_size_validation.c)
+add_kissfft_test_executable(tndralloc test_fftndr_alloc.c)
+# includes ../kiss_fftr.c, ../kiss_fftnd.c and ../kiss_fftndr.c to reach their private structs
+add_kissfft_test_executable(tndalign test_nd_alignment.c)
+# unity build: compiles the library sources itself with KISS_FFT_MALLOC/FREE overridden
+add_kissfft_test_executable(tcustalloc test_custom_alloc.c)
+
+add_kissfft_test_executable(next_fast_size next_fast_size.c)
 
 add_kissfft_test_executable(testcpp testcpp.cc)
 
 if(KISSFFT_DATATYPE MATCHES "^simd$")
     add_kissfft_test_executable(tsimd test_simd.c)
     target_compile_definitions(tsimd PRIVATE USE_SIMD)
-    if (NOT MSVC)
+    if(HAVE_LASX)
+        target_compile_options(kissfft PRIVATE -mlasx)
+    elseif(HAVE_LSX)
+        target_compile_options(kissfft PRIVATE -mlsx)
+    elseif(NOT MSVC)
         target_compile_options(kissfft PRIVATE -msse)
     else()
         target_compile_options(kissfft PRIVATE "/arch:SSE")
     endif()
 endif()
 
-find_package(PythonInterp REQUIRED)
-add_test(NAME testkiss.py COMMAND "${PYTHON_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/testkiss.py")
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME testkiss.py COMMAND "${Python3_INTERPRETER}" "${CMAKE_CURRENT_SOURCE_DIR}/testkiss.py")
 list(APPEND TESTKISS_PY_ENV "KISSFFT_DATATYPE=${KISSFFT_DATATYPE}")
 list(APPEND TESTKISS_PY_ENV "KISSFFT_OPENMP=${KISSFFT_OPENMP}")
 set_tests_properties(testkiss.py PROPERTIES
